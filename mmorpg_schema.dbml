@@ -1,0 +1,220 @@
+Project mmorpg_db {
+  database_type: 'PostgreSQL'
+  Note: 'MMORPG backend schema: players & social, world & quests, items & crafting, skills & economy audit.'
+}
+
+// =====================================================
+// Enums
+// =====================================================
+
+Enum character_class_enum {
+  Warrior
+  Mage
+  Rogue
+}
+
+Enum quest_status_enum {
+  active
+  completed
+  failed
+}
+
+Enum item_type_enum {
+  weapon
+  armor
+  consumable
+  material
+}
+
+Enum equip_slot_enum {
+  head
+  chest
+  main_hand
+}
+
+Enum rarity_enum {
+  common
+  rare
+  legendary
+}
+
+// =====================================================
+// 1. Players & Social
+// =====================================================
+
+Table Accounts {
+  account_id     integer   [pk, increment]
+  username       varchar(50)  [unique, not null]
+  email          varchar(255) [unique, not null]
+  password_hash  varchar(255) [not null]
+  created_at     timestamp [not null, default: `now()`]
+  last_login     timestamp
+}
+
+Table Guilds {
+  guild_id             integer [pk, increment]
+  guild_name           varchar(100) [unique, not null]
+  leader_character_id  integer [not null, ref: > Characters.character_id]
+  guild_bank_gold      bigint  [not null, default: 0]
+  created_at           timestamp [not null, default: `now()`]
+
+  checks {
+    `guild_bank_gold >= 0` [name: 'chk_guild_bank_gold_nonneg']
+  }
+}
+
+Table Characters {
+  character_id       integer [pk, increment]
+  account_id         integer [not null, ref: > Accounts.account_id]
+  guild_id           integer [null, ref: > Guilds.guild_id]
+  current_zone_id    integer [not null, ref: > Zones.zone_id]
+  character_name     varchar(50) [unique, not null]
+  character_class    character_class_enum [not null]
+  level              integer [not null, default: 1]
+  experience_points  bigint  [not null, default: 0]
+  gold_balance       bigint  [not null, default: 0]
+  max_hp             integer [not null]
+  current_hp         integer [not null]
+  max_mana           integer [not null]
+  current_mana       integer [not null]
+
+  checks {
+    `gold_balance >= 0` [name: 'chk_character_gold_nonneg']
+  }
+}
+
+// =====================================================
+// 2. World & Quests
+// =====================================================
+
+Table Zones {
+  zone_id            integer [pk, increment]
+  zone_name          varchar(100) [unique, not null]
+  recommended_level  integer [not null]
+  is_safe_zone       boolean [not null, default: false]
+}
+
+Table Quests {
+  quest_id               integer [pk, increment]
+  zone_id                integer [not null, ref: > Zones.zone_id]
+  prerequisite_quest_id  integer [null, ref: > Quests.quest_id]
+  title                  varchar(150) [not null]
+  description            text
+  min_level_required     integer [not null, default: 1]
+  reward_xp              integer [not null, default: 0]
+  reward_gold            integer [not null, default: 0]
+  reward_item_id         integer [null, ref: > Items.item_id]
+}
+
+Table Character_Quests {
+  character_id  integer [not null, ref: > Characters.character_id]
+  quest_id      integer [not null, ref: > Quests.quest_id]
+  status        quest_status_enum [not null, default: 'active']
+  accepted_at   timestamp [not null, default: `now()`]
+  completed_at  timestamp [null]
+
+  indexes {
+    (character_id, quest_id) [pk]
+  }
+
+  Note: 'Junction table tracking each character\'s progress on each quest.'
+}
+
+// =====================================================
+// 3. Items, Inventory & Crafting
+// =====================================================
+
+Table Items {
+  item_id        integer [pk, increment]
+  item_name      varchar(100) [unique, not null]
+  item_type      item_type_enum [not null]
+  equip_slot     equip_slot_enum [null, note: 'NULL for non-gear items']
+  rarity         rarity_enum [not null, default: 'common']
+  base_value     integer [not null, default: 0, note: 'Gold price']
+  attack_bonus   integer [not null, default: 0]
+  defense_bonus  integer [not null, default: 0]
+  is_stackable   boolean [not null, default: false]
+
+  Note: 'Master catalog of every item in the game.'
+}
+
+Table Character_Inventory {
+  inventory_id  integer [pk, increment]
+  character_id  integer [not null, ref: > Characters.character_id]
+  item_id       integer [not null, ref: > Items.item_id]
+  quantity      integer [not null, default: 1]
+  is_equipped   boolean [not null, default: false]
+
+  checks {
+    `quantity > 0` [name: 'chk_inventory_quantity_pos']
+  }
+
+  Note: '''
+  Owned and equipped items.
+  One-item-per-slot rule: DBML cannot express partial indexes, so add this in SQL.
+  equip_slot lives on Items, so either copy equip_slot into this table and add:
+    CREATE UNIQUE INDEX uq_one_equipped_per_slot
+      ON character_inventory (character_id, equip_slot)
+      WHERE is_equipped = TRUE;
+  or enforce it with a trigger that joins to Items.
+  '''
+}
+
+Table Crafting_Recipes {
+  result_item_id      integer [not null, ref: > Items.item_id]
+  ingredient_item_id  integer [not null, ref: > Items.item_id]
+  quantity_required   integer [not null, default: 1]
+
+  indexes {
+    (result_item_id, ingredient_item_id) [pk]
+  }
+
+  checks {
+    `quantity_required > 0` [name: 'chk_recipe_qty_pos']
+  }
+
+  Note: 'Self-referencing many-to-many: one row per ingredient of a craftable item.'
+}
+
+// =====================================================
+// 4. Skills & Economy Audit
+// =====================================================
+
+Table Skills {
+  skill_id               integer [pk, increment]
+  prerequisite_skill_id  integer [null, ref: > Skills.skill_id]
+  skill_name             varchar(100) [unique, not null]
+  required_class         character_class_enum [null, note: 'NULL = universal skill']
+  min_level              integer [not null, default: 1]
+  mana_cost              integer [not null, default: 0]
+  base_damage            integer [not null, default: 0]
+}
+
+Table Character_Skills {
+  character_id  integer [not null, ref: > Characters.character_id]
+  skill_id      integer [not null, ref: > Skills.skill_id]
+  skill_rank    integer [not null, default: 1]
+  unlocked_at   timestamp [not null, default: `now()`]
+
+  indexes {
+    (character_id, skill_id) [pk]
+  }
+}
+
+Table Trade_Logs {
+  trade_id               bigint  [pk, increment]
+  sender_character_id    integer [not null, ref: > Characters.character_id]
+  receiver_character_id  integer [not null, ref: > Characters.character_id]
+  item_id                integer [null, ref: > Items.item_id, note: 'NULL for gold-only trades']
+  item_quantity          integer [not null, default: 0]
+  gold_transferred       bigint  [not null, default: 0]
+  traded_at              timestamp [not null, default: `now()`]
+
+  indexes {
+    sender_character_id
+    receiver_character_id
+    traded_at
+  }
+
+  Note: 'Immutable audit ledger. Revoke UPDATE/DELETE on this table in SQL to enforce it.'
+}

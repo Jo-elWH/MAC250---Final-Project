@@ -1,0 +1,65 @@
+Enum race_enum {
+  human
+  orc
+  troll
+  elf
+  dwarf
+}
+Enum buff_enum {
+  human_buff
+  orc_buff
+  troll_buff
+  elf_buff
+  dwarf_buff
+}
+
+Table Accounts {
+  account_id     integer   [pk, increment]
+  username       varchar(50)  [unique, not null]
+  email          varchar(255) [unique, not null]
+  password_hash  varchar(255) [not null]
+  created_at     timestamp [not null]
+  last_login     timestamp
+}
+
+Table Guilds {
+  guild_id             integer [pk, increment]
+  guild_name           varchar(100) [unique, not null]
+  guild_bank_gold      bigint  [not null, default: 0]
+  created_at           timestamp [not null]
+
+
+}
+
+Table Characters {
+  character_id       integer [pk, increment]
+  account_id         integer [not null, ref: > Accounts.account_id]
+  guild_id           integer [null, ref: >? Guilds.guild_id]
+  current_zone_id    integer [not null, ref: > Zones.zone_id]
+  character_name     varchar(50) [unique, not null]
+  race               race_enum [not null, default: 'human']
+  health             integer [not null]
+  attack_power       integer [not null]
+  
+}
+Table Zones {
+  zone_id            integer [pk, increment]
+  zone_name          varchar(100) [unique, not null]
+  zone_buff          buff_enum [not null]
+}
+
+Table Enemies {
+  enemy_id           integer [pk, increment]
+  enemy_name         varchar(50) [unique, not null]
+  health             integer [not null]
+  attack_power       integer [not null]
+  
+}
+Table Enemies_Location {
+  zone_id      integer [not null, ref: > Zones.zone_id]
+  enemy_id     integer [not null, ref: > Enemies.enemy_id]
+
+  indexes {
+    (zone_id, enemy_id) [pk]
+  }
+}
