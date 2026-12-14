@@ -24,7 +24,7 @@ from flask import Flask, abort, flash, redirect, render_template_string, request
 DB_CONFIG = {
     "host": "localhost",
     "user": "root",
-    "password": "Pass1234",
+    "password": "Enter_Password_here",
     "database": "rpg_db",
 }
 
